@@ -1,0 +1,79 @@
+# Dokploy WAF — production stack.
+#
+# Topology:
+#   client :443 ─► caddy (TLS) ─► waf-edge :8080 ─► dokploy-traefik :80 ─► apps
+#                                        │
+#                                        ▼
+#                                      redis  ◄── waf-api :9090  (+ analyzer)
+#
+# Prereq: Dokploy's Traefik must NOT bind host :80/:443 (see INSTALL.md).
+# This stack attaches to Dokploy's network so it can reach `dokploy-traefik`
+# by its container name.
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1000"]
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    networks: [waf]
+
+  waf-edge:
+    build: .
+    image: dokploy-waf:latest
+    command: ["/usr/local/bin/waf-edge", "--config", "/etc/waf/config.yaml"]
+    depends_on: [redis]
+    environment:
+      WAF_REDIS_ADDR: "redis:6379"
+      WAF_UPSTREAM:   "${WAF_UPSTREAM:-http://dokploy-traefik:80}"
+    volumes:
+      - ./configs/config.yaml:/etc/waf/config.yaml:ro
+      # Uncomment if you enable geoip in config.yaml:
+      # - ./GeoLite2-Country.mmdb:/var/lib/GeoLite2-Country.mmdb:ro
+    restart: unless-stopped
+    networks: [waf, dokploy-network]
+
+  waf-api:
+    image: dokploy-waf:latest
+    command: ["/usr/local/bin/waf-api", "--config", "/etc/waf/config.yaml"]
+    depends_on: [redis, waf-edge]
+    environment:
+      WAF_REDIS_ADDR: "redis:6379"
+      WAF_API_TOKEN:  "${WAF_API_TOKEN:?WAF_API_TOKEN env var required}"
+    ports:
+      - "127.0.0.1:9090:9090"   # Management API, localhost-only. Tunnel via SSH.
+    volumes:
+      - ./configs/config.yaml:/etc/waf/config.yaml:ro
+    restart: unless-stopped
+    networks: [waf]
+
+  caddy:
+    image: caddy:2-alpine
+    depends_on: [waf-edge]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"   # HTTP/3
+    environment:
+      DOMAIN:      "${DOMAIN:?DOMAIN env var required — e.g. waf.example.com}"
+      ACME_EMAIL:  "${ACME_EMAIL:?ACME_EMAIL env var required}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+    networks: [waf]
+
+volumes:
+  redis-data:
+  caddy-data:
+  caddy-config:
+
+networks:
+  waf:
+    driver: bridge
+  # Dokploy's default network — created automatically by Dokploy itself.
+  # Set to `external: true` so compose attaches instead of creating.
+  dokploy-network:
+    external: true

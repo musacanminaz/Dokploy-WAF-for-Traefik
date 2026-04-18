@@ -1,0 +1,7 @@
+.git
+.gitignore
+*.md
+!README.md
+tmp/
+bin/
+**/.DS_Store

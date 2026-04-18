@@ -1,0 +1,55 @@
+edge:
+  listen: ":8080"
+  upstream: "http://traefik:80"
+  trust_proxy_headers: true
+  body_limit_bytes: 10485760   # 10 MB
+  read_timeout: 30s
+  write_timeout: 30s
+  block_mode: true             # false = detect-only (log but don't block)
+
+api:
+  listen: ":9090"
+  # auth_token: "set-via-WAF_API_TOKEN-env"
+
+redis:
+  addr: "redis:6379"
+  password: ""
+  db: 0
+
+coraza:
+  enabled: true
+  include_crs: true
+  paranoia_level: 1            # 1-4, higher = stricter + more FPs
+  anomaly_threshold_inbound: 5
+  anomaly_threshold_outbound: 4
+  extra_rules: []
+    # - 'SecRule REQUEST_HEADERS:User-Agent "@contains sqlmap" "id:1001,phase:1,deny,status:403,msg:sqlmap"'
+
+geoip:
+  enabled: false
+  db_path: "/var/lib/GeoLite2-Country.mmdb"
+  blocked_countries: []        # e.g. ["RU","CN","KP"]
+  allowed_countries: []        # if set, only these pass
+
+ratelimit:
+  enabled: true
+  rps: 50
+  burst: 100
+  ban_after_violations: 3
+  ban_duration: 15m
+
+analyzer:
+  enabled: true
+  brute_force_threshold: 10
+  brute_force_window: 5m
+  brute_force_ban_time: 1h
+  brute_force_paths:
+    - /login
+    - /signin
+    - /api/auth
+    - /wp-login.php
+    - /admin
+
+log:
+  level: info
+  pretty: false

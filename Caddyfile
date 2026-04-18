@@ -1,0 +1,41 @@
+{
+	email {$ACME_EMAIL}
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+# Primary site — matches the DOMAIN env var. Let's Encrypt certs are
+# obtained and renewed automatically. All traffic is forwarded to the WAF
+# edge on the private bridge network.
+{$DOMAIN} {
+	encode zstd gzip
+
+	reverse_proxy waf-edge:8080 {
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-Host {host}
+		# Increase buffer for large POST bodies (must match body_limit_bytes):
+		flush_interval -1
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
+
+# Catch-all for any other Host headers pointing at this IP — still goes
+# through the WAF. Useful when you serve many Dokploy apps under one IP.
+:443 {
+	tls {$ACME_EMAIL}
+
+	reverse_proxy waf-edge:8080 {
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-Host {host}
+		flush_interval -1
+	}
+}
